@@ -1,0 +1,29 @@
+name: Unpack ROMA project
+on:
+  push:
+    paths:
+      - .github/workflows/unpack-project.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract project into repository root
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f ramo-restourant.zip
+          mkdir -p /tmp/roma-project
+          unzip -q ramo-restourant.zip -d /tmp/roma-project
+          test -f /tmp/roma-project/ramo-restourant/package.json
+          cp -a /tmp/roma-project/ramo-restourant/. .
+          rm ramo-restourant.zip
+          rm -f .github/workflows/unpack-project.yml
+          git add -A
+          if ! git diff --cached --quiet; then
+            git -c user.name="MohaAAlJ" -c user.email="135424927+MohaAAlJ@users.noreply.github.com" commit -m "Set up ROMA Restaurant application"
+            git push origin HEAD:main
+          fi
