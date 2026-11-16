@@ -1,39 +1,54 @@
-name: Restore application files
+name: Restore project files
 on:
+  workflow_dispatch:
   push:
     paths:
-      - '.github/workflows/unpack-project.yml'
       - 'ramo-restourant.zip'
-  workflow_dispatch:
+      - '.github/workflows/unpack-project.yml'
 permissions:
   contents: write
 jobs:
   restore:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Restore project to repository root
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Extract project into repository root
+        shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
-          from zipfile import ZipFile
           from pathlib import Path
+          from zipfile import ZipFile
           import shutil
+
           archive = Path("ramo-restourant.zip")
-          target = Path(".")
+          if not archive.is_file():
+              raise SystemExit("ramo-restourant.zip is missing")
+
           with ZipFile(archive) as z:
-              names = [n for n in z.namelist() if n.startswith("ramo-restourant/")]
-              if not names or "ramo-restourant/package.json" not in names:
-                  raise SystemExit("Expected ramo-restourant/package.json in archive")
-              z.extractall("/tmp/ramo-restore")
-          source = Path("/tmp/ramo-restore/ramo-restourant")
+              members = [n for n in z.namelist() if n.startswith("ramo-restourant/")]
+              if "ramo-restourant/package.json" not in members:
+                  raise SystemExit("Archive does not contain ramo-restourant/package.json")
+              z.extractall("/tmp/ramo-rest")
+
+          source = Path("/tmp/ramo-rest/ramo-restourant")
           for item in source.iterdir():
-              dest = target / item.name
+              destination = Path(item.name)
               if item.is_dir():
-                  shutil.copytree(item, dest, dirs_exist_ok=True)
+                  shutil.copytree(item, destination, dirs_exist_ok=True)
               else:
-                  shutil.copy2(item, dest)
+                  shutil.copy2(item, destination)
           PY
+          test -f package.json
+          test -f src/main.tsx
           git add -A
-          git -c user.name="MohaAAlJ" -c user.email="135424927+MohaAAlJ@users.noreply.github.com" commit -m "Restore application files to repository root" || true
+          if git diff --cached --quiet; then
+            echo "No project file changes to commit."
+            exit 0
+          fi
+          git -c user.name="MohaAAlJ" -c user.email="135424927+MohaAAlJ@users.noreply.github.com" commit -m "Restore application files to repository root"
           git push origin HEAD:main
