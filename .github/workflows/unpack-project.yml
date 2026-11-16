@@ -1,25 +1,39 @@
-name: Unpack project
+name: Restore application files
 on:
   push:
     paths:
       - '.github/workflows/unpack-project.yml'
+      - 'ramo-restourant.zip'
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
-  unpack:
+  restore:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract application
+      - name: Restore project to repository root
         run: |
-          set -e
-          unzip -l ramo-restourant.zip | head -30
-          unzip -q ramo-restourant.zip -d /tmp/project
-          test -f /tmp/project/ramo-restourant/package.json
-          cp -a /tmp/project/ramo-restourant/. .
-          rm ramo-restourant.zip
-          rm .github/workflows/unpack-project.yml
+          set -euo pipefail
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import shutil
+          archive = Path("ramo-restourant.zip")
+          target = Path(".")
+          with ZipFile(archive) as z:
+              names = [n for n in z.namelist() if n.startswith("ramo-restourant/")]
+              if not names or "ramo-restourant/package.json" not in names:
+                  raise SystemExit("Expected ramo-restourant/package.json in archive")
+              z.extractall("/tmp/ramo-restore")
+          source = Path("/tmp/ramo-restore/ramo-restourant")
+          for item in source.iterdir():
+              dest = target / item.name
+              if item.is_dir():
+                  shutil.copytree(item, dest, dirs_exist_ok=True)
+              else:
+                  shutil.copy2(item, dest)
+          PY
           git add -A
-          git -c user.name="MohaAAlJ" -c user.email="135424927+MohaAAlJ@users.noreply.github.com" commit -m "Organize application files at repository root"
+          git -c user.name="MohaAAlJ" -c user.email="135424927+MohaAAlJ@users.noreply.github.com" commit -m "Restore application files to repository root" || true
           git push origin HEAD:main
