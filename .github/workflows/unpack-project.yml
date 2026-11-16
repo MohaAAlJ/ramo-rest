@@ -1,4 +1,4 @@
-name: Restore project files
+name: Restore project source
 on:
   workflow_dispatch:
   push:
@@ -11,17 +11,17 @@ jobs:
   restore:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
+      - name: Check out main
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
-      - name: Extract project into repository root
+      - name: Extract application source safely
         shell: bash
         run: |
           set -euo pipefail
           python - <<'PY'
-          from pathlib import Path
+          from pathlib import Path, PurePosixPath
           from zipfile import ZipFile
           import shutil
 
@@ -30,25 +30,30 @@ jobs:
               raise SystemExit("ramo-restourant.zip is missing")
 
           with ZipFile(archive) as z:
-              members = [n for n in z.namelist() if n.startswith("ramo-restourant/")]
-              if "ramo-restourant/package.json" not in members:
-                  raise SystemExit("Archive does not contain ramo-restourant/package.json")
-              z.extractall("/tmp/ramo-rest")
+              prefix = "ramo-restourant/"
+              members = [n for n in z.namelist() if n.startswith(prefix) and not n.endswith("/")]
+              if not any(n == prefix + "package.json" for n in members):
+                  raise SystemExit("Archive is missing the app package.json")
+              for name in members:
+                  relative = name[len(prefix):]
+                  path = PurePosixPath(relative)
+                  if not relative or path.is_absolute() or ".." in path.parts or "\\" in relative:
+                      raise SystemExit(f"Unsafe archive path: {name}")
+                  target = Path(relative)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(z.read(name))
 
-          source = Path("/tmp/ramo-rest/ramo-restourant")
-          for item in source.iterdir():
-              destination = Path(item.name)
-              if item.is_dir():
-                  shutil.copytree(item, destination, dirs_exist_ok=True)
-              else:
-                  shutil.copy2(item, destination)
+          if not Path("src/main.tsx").is_file() or not Path("package.json").is_file():
+              raise SystemExit("Extraction did not produce the expected Vite app")
           PY
-          test -f package.json
-          test -f src/main.tsx
+      - name: Commit extracted source to main
+        shell: bash
+        run: |
+          set -euo pipefail
           git add -A
           if git diff --cached --quiet; then
-            echo "No project file changes to commit."
+            echo "No extracted source changes to commit."
             exit 0
           fi
-          git -c user.name="MohaAAlJ" -c user.email="135424927+MohaAAlJ@users.noreply.github.com" commit -m "Restore application files to repository root"
+          git -c user.name="MohaAAlJ" -c user.email="135424927+MohaAAlJ@users.noreply.github.com" commit -m "Add extracted restaurant application source"
           git push origin HEAD:main
