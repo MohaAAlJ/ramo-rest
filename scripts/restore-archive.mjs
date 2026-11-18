@@ -13,6 +13,11 @@ for (const [entry, contents] of Object.entries(files)) {
   if (!relativePath || relativePath.startsWith('..') || relativePath.includes('\\')) {
     throw new Error(`Unsafe archive path: ${entry}`);
   }
+  // Keep the repository's deployment manifest and environment template.
+  // The archive's copies are older and would otherwise overwrite these files
+  // on every Vercel prebuild.
+  if (relativePath === 'package.json' || relativePath === '.env.example') continue;
+
   const destination = resolve(relativePath);
   if (!destination.startsWith(resolve('.') + sep)) {
     throw new Error(`Archive path escapes project root: ${entry}`);
