@@ -81,7 +81,7 @@ dashboard = replaceRequired(
 dashboard = dashboard.replaceAll('supabase.', 'client.');
 // Assert any remaining direct references in the guarded Dashboard scope; TypeScript
 // does not retain the outer null check inside every nested callback.
-dashboard = dashboard.replace(/\\bsupabase\\b/g, 'supabase!');
+dashboard = dashboard.replace(/\bsupabase\b/g, 'supabase!');
 appSource = appSource.slice(0, dashboardStart) + dashboard + appSource.slice(dashboardEnd);
 writeFileSync(appPath, appSource);
 
