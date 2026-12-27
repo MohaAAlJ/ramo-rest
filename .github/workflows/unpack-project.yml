@@ -16,44 +16,19 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Extract application source safely
-        shell: bash
+      - name: Inspect archived app source
         run: |
-          set -euo pipefail
           python - <<'PY'
-          from pathlib import Path, PurePosixPath
           from zipfile import ZipFile
-          import shutil
-
-          archive = Path("ramo-restourant.zip")
-          if not archive.is_file():
-              raise SystemExit("ramo-restourant.zip is missing")
-
-          with ZipFile(archive) as z:
-              prefix = "ramo-restourant/"
-              members = [n for n in z.namelist() if n.startswith(prefix) and not n.endswith("/")]
-              if not any(n == prefix + "package.json" for n in members):
-                  raise SystemExit("Archive is missing the app package.json")
-              for name in members:
-                  relative = name[len(prefix):]
-                  path = PurePosixPath(relative)
-                  if not relative or path.is_absolute() or ".." in path.parts or "\\" in relative:
-                      raise SystemExit(f"Unsafe archive path: {name}")
-                  target = Path(relative)
-                  target.parent.mkdir(parents=True, exist_ok=True)
-                  target.write_bytes(z.read(name))
-
-          if not Path("src/main.tsx").is_file() or not Path("package.json").is_file():
-              raise SystemExit("Extraction did not produce the expected Vite app")
+          from pathlib import Path
+          with ZipFile('ramo-restourant.zip') as z:
+              Path('archive-App.tsx.txt').write_bytes(z.read('ramo-restourant/src/App.tsx'))
+              Path('archive-supabase.ts.txt').write_bytes(z.read('ramo-restourant/src/lib/supabase.ts'))
           PY
-      - name: Commit extracted source to main
-        shell: bash
+      - name: Save source for inspection
         run: |
-          set -euo pipefail
-          git add -A
-          if git diff --cached --quiet; then
-            echo "No extracted source changes to commit."
-            exit 0
+          git add archive-App.tsx.txt archive-supabase.ts.txt
+          if ! git diff --cached --quiet; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Inspect archived application source"
+            git push origin HEAD:main
           fi
-          git -c user.name="MohaAAlJ" -c user.email="135424927+MohaAAlJ@users.noreply.github.com" commit -m "Add extracted restaurant application source"
-          git push origin HEAD:main
