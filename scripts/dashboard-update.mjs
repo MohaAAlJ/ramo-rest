@@ -11,4 +11,6 @@ return <main className="container content-page"><form className="login-card" onS
 `+s.slice(end);
 s=s.replace('const saveProduct=async(e:React.FormEvent)',`const deleteProduct=async(id:string)=>{if(!canEdit||!confirm('هل تريد حذف هذا المنتج؟'))return;const {error}=await supabase.from('products').delete().eq('id',id);if(error){setStatus('لم يتم الحذف: '+error.message);return}setItems(await getProducts());setStatus('تم حذف المنتج')};const saveProduct=async(e:React.FormEvent)`);
 s=s.replace('<button onClick={()=>setEdit(item)}>تعديل</button>','<><button onClick={()=>setEdit(item)}>تعديل</button><button onClick={()=>deleteProduct(item.id)}>حذف</button></>');
+s=s.replace("from('products').upsert(edit)","from('products').upsert(edit).select().single()");
+s=s.replace("from('site_settings').upsert({id:1,...settings})","from('site_settings').upsert({id:1,...settings}).select().single()");
 writeFileSync(p,s);
