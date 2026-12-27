@@ -96,3 +96,5 @@ supabaseSource = replaceRequired(
 writeFileSync(supabasePath, supabaseSource);
 
 console.log(`Restored ${restored} project files and applied Vite/Supabase compatibility fixes.`);
+
+await import('./dashboard-update.mjs');
