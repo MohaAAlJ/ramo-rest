@@ -1,0 +1,2 @@
+# Frontend architecture
+`App.tsx` owns the routes: home, menu, location, about, login, admin. Keep shared navigation in `components/Navbar.tsx`, all data access in `lib/`, category identifiers in `data/`, and reusable card/modal UI in `components/`. Keep user-facing copy in Arabic and page direction RTL. If a page grows, extract a focused page component rather than expanding App indefinitely. Verify keyboard/modal behavior, responsive styles and TS checks.
