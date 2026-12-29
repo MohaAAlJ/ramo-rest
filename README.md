@@ -1,55 +1,61 @@
-# ROMA Restaurant — Bold Street Food
+# ROMA Restaurant
 
-Arabic RTL, mobile-first restaurant menu built with **React + TypeScript + Vite**, local optimized product photos, and an **optional Supabase backend**. University demo; no traditional server, payment processing, or ordering backend.
+Arabic (RTL) restaurant site: menu with category tabs, dish pages, cart and trial ordering, table booking, contact form, and a staff dashboard. React + TypeScript + Vite on Vercel, Supabase (Postgres) for data, login and photo uploads.
 
-## Start locally
+## Run it on your computer
 
-Requires Node.js 20.19+ (or compatible supported Vite version).
+Needs Node.js 20.19 or newer.
 
-```bash
+```powershell
 npm install
-npm run dev
+npm run dev:local
 ```
 
-Open the address printed by Vite (usually `http://localhost:5173`). For production testing:
+Open http://localhost:5173. This starts the site with a throwaway local database that runs the real migrations and security rules. No Supabase account is needed, and data resets on restart. Local logins are printed in the terminal.
 
-```bash
+To use the real Supabase project instead, copy `.env.example` to `.env.local`, fill in both values, and run `npm run dev`.
+
+## Checks
+
+```powershell
 npm run typecheck
+npm test
 npm run build
-npm run preview
 ```
 
-Without environment variables, the public menu loads from `src/data/products.json`. The staff login page explains that authentication is not configured; the admin dashboard cannot be accessed. Everything remains usable as a **local catalog demo**.
+`npm test` checks the database rules: who can read or edit what, no double bookings, and order prices that come from the database. `npm run build` needs the two variables from `.env.example` and stops if they are missing, because a build without them has a dead login.
 
-## Connect Supabase
+## Put it online
 
-1. Create a Supabase project.
-2. Run `supabase/schema.sql` in Supabase SQL Editor and then `supabase/seed.sql`.
-3. Copy `.env.example` to `.env.local`, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (Supabase publishable/anon key only, never the service-role key).
-4. Enable Email / Password in Supabase Auth, create a user, and verify their email if your project requires it.
-5. Promote the account using SQL Editor, replacing UUID with the account ID: `UPDATE public.profiles SET role = 'owner' WHERE id = '...';`
-6. Restart Vite. Go to `/login`, sign in, and use `/admin`.
+Update the database **before** merging a release that changes it: the site expects the new tables.
 
-The role model is `owner`, `admin`, `server`, `client`. Only owner/admin may edit products and the About/Location settings. Servers can view the staff catalog. Clients have no dashboard access. Supabase **Row Level Security** enforces these permissions in the database. New accounts default to `client` and cannot promote themselves.
+1. **Back up** the current data (Supabase dashboard, or `npx supabase db dump --data-only -f backups/before.sql`; `backups/` is git-ignored).
+2. **Database:** `npx supabase login`, `npx supabase link --project-ref <ref>`, then `npx supabase db push --include-seed`.
+   The first-release tables are not deleted. They move to a private `legacy` schema, and products, settings and staff roles are copied into the new tables. After checking everything, remove them with `drop schema legacy cascade;`.
+3. **Keys:** Vercel needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The names created by the Vercel-Supabase integration also work. Never use a secret or `service_role` key; the build refuses them.
+4. **Staff:** existing accounts keep their role. For new ones, see `scripts/create-staff.mjs`.
+5. **Deploy:** merge to `main`. Vercel builds it automatically.
 
-**Important:** Product photographs remain in `public/images/`, referenced by relative URLs in Supabase (`/images/western/...`). If deployed later, include those assets with the app. The dashboard edits image *paths*, not uploads. Inserting new images still means placing files in `public/images/` locally. Prices are `null` until supplied; do not substitute invented prices.
+If the Supabase key ever changes, update it in Vercel and redeploy: the key is baked in at build time.
+## Roles
 
-## Pages
+| Role | Can do |
+|---|---|
+| `owner` | Everything, including changing team roles |
+| `admin` | Menu, categories, tables, settings, orders, bookings, messages |
+| `server` | See the menu; handle orders, bookings and messages |
+| `client` | Nothing in the dashboard (default for any new account) |
 
-- `/` — branded landing page with category links.
-- `/menu` — searchable menu with category filter and product detail modal.
-- `/location` — restaurant address and safe Google Maps link once configured.
-- `/about` — editable restaurant / owner story.
-- `/login` — Supabase email/password login.
-- `/admin` — RLS-protected staff admin dashboard.
+The database enforces these through Row Level Security. Hiding buttons in the dashboard is only for convenience.
 
-## Data & content
+## Database
 
-- Product record: `id`, `name_ar`, `description_ar`, `price`, `category_id`, `image_url`, `available`, `sort_order`.
-- Categories: `pizza`, `western`, `desserts`, `drinks`.
-- 11 supplied western food photographs included in WebP format. **Photo-to-name mappings need confirmation** because the WhatsApp transfer did not preserve direct per-image associations.
-- No real prices, restaurant street address, phone number, or owner biography supplied yet. Those are intentionally blank/pending.
+`categories` → `products` → `product_images`, and `products` ↔ `tags` through `product_tags`. `customers` → `reservations` → `restaurant_tables`, and `customers` → `orders` → `order_items`. `site_settings`, `opening_hours`, `contact_messages` and `profiles` stand alone.
 
-## Engineering notes
+- A reservation holds a table for 90 minutes; a Postgres exclusion constraint makes double booking impossible.
+- `order_items` keeps the dish name and price at the time of the order on purpose, so later menu edits don't change old orders.
+- Visitors can't write to tables. They call `create_reservation`, `place_order` and `submit_message`, which validate everything.
 
-Read `AGENTS.md` and `CLAUDE.md` before editing. Don't commit credentials, and don't rely on UI checks alone for authorization.
+## Content to confirm
+
+Prices, address, phone and social links are empty until the owner provides them. Dish descriptions, opening hours, table layout, and the vision and mission texts are starting values to review in the dashboard.

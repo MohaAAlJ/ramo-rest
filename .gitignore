@@ -5,3 +5,15 @@ dist/
 !.env.example
 .DS_Store
 *.local
+.vercel/
+supabase/.temp/
+backups/
+
+# Terraform: state and variable files contain secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.tfplan
+crash.log

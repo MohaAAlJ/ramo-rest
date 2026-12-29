@@ -1,24 +1,18 @@
 # Project guidance for coding agents
 
-## Goal
-Maintain a small, comprehensible Arabic RTL React/TypeScript site for ROMA Restaurant with the retro orange/cream "Bold Street Food" design. Prioritize ease of local operation for a university project.
+Arabic RTL React/TypeScript site for ROMA Restaurant, orange/cream "Bold Street Food" look. Read `README.md` for setup and `CLAUDE.md` for standards.
 
-## Architecture
-- `src/App.tsx`: routed pages and their local state. Extract a page/component when it becomes hard to reason about; don't duplicate global navigation.
-- `src/components/Navbar.tsx`: single global navbar used on all pages.
-- `src/components/ProductCard.tsx`, `ProductDialog.tsx`: reusable catalog presentation.
-- `src/data/categories.ts`, `products.json`: fallback local catalog. Keep IDs stable.
-- `src/lib/types.ts`: type contracts. `catalog.ts`: public data reads and fallback. `supabase.ts`: single configured client.
-- `public/images/branding/`: brand art; `public/images/western/`: actual supplied menu images.
-- `src/styles.css`: reusable responsive styles; preserve brand tokens and RTL.
-- `supabase/schema.sql`: RLS schema; `seed.sql`: starter rows. Update together if model changes.
+## Where things live
+- `src/App.tsx`: routes only. `src/pages/`: one file per public page. `src/admin/`: staff dashboard, loaded lazily, with its own `admin.css`.
+- `src/components/ui.tsx`: Modal, Field, toasts, loading and empty states. Reuse these.
+- `src/lib/api.ts`: every database call and the Arabic error messages. `types.ts`: matches the database. `menu.ts`: the menu as visitors see it.
+- `src/styles.css`: design tokens and shared classes. Use the tokens, not raw colours.
+- `supabase/migrations/`: schema, security rules, functions. Never edit a migration that has been applied; add a new one. `seed.sql`: starter content, safe to re-run.
+- `scripts/local-supabase.mjs`: local test database. It supports only the query features this app uses; extend it if you need more.
+- `supabase/prototype/schema.sql`: the first release's tables, used only to test upgrading. Not a migration.
 
-## Decisions / next tasks
-- Await user verification of photos-to-dishes assignment and actual prices/descriptions.
-- Await pizza, dessert, drink photos and respective product names.
-- Await owner/about text, restaurant address, valid Google Maps URL.
-- Await Supabase project URL and **public anon/publishable** key, configured in `.env.local`, never in git.
-- Publish only to the user's *private* repository after GitHub access is confirmed.
-
-## Quality gate
-`npm run typecheck && npm run build`. Keep data/role rules secure in SQL, never trust frontend roles for authorization. All interactive controls must work.
+## Rules
+- Permissions belong in RLS and database functions. Dashboard checks are only for display.
+- New tables need RLS, policies **and** explicit grants.
+- Prices are nullable; never invent one.
+- Before finishing: `npm run typecheck`, `npm test`, and try the change with `npm run dev:local` at desktop and phone width.
