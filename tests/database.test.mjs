@@ -1,5 +1,6 @@
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
+import { access } from 'node:fs/promises';
 import { addUser, asUser, createDatabase } from '../scripts/local-supabase.mjs';
 
 let db;
@@ -14,8 +15,13 @@ const inDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10
 
 test('visitors read the menu but no private data', async () => {
   const menu = await run(null, 'select * from public.menu_products');
-  assert.equal(menu.rows.length, 11);
-  assert.equal(menu.rows[0].images.length, 1);
+  const count = (category) => menu.rows.filter((row) => row.category_id === category).length;
+  assert.equal(count('drinks'), 15);
+  assert.equal(count('western') + count('oriental'), 16);
+  for (const dish of menu.rows) {
+    assert.equal(dish.images.length, 1, dish.name_ar);
+    if (!dish.images[0].startsWith('https://images.unsplash.com/photo-')) await access(new URL(`../public${dish.images[0]}`, import.meta.url));
+  }
   for (const table of ['profiles', 'customers', 'orders', 'order_items', 'reservations', 'contact_messages', 'staff_orders', 'staff_reservations']) {
     await assert.rejects(run(null, `select * from public.${table}`), /permission denied/, table);
   }

@@ -8,11 +8,12 @@ revoke all on schema legacy from public;
 do $$
 declare r record;
 begin
-  -- Old sign-up triggers would write to tables that are about to move.
-  for r in select t.tgname from pg_trigger t join pg_proc f on f.oid = t.tgfoid
-    where t.tgrelid = 'auth.users'::regclass and not t.tgisinternal and f.prosrc ilike '%profiles%'
-  loop execute format('drop trigger %I on auth.users', r.tgname); end loop;
-
+  -- Old sign-up triggers would write to tables that are about to move. Dropping the function also drops its trigger,
+  -- and unlike dropping the trigger directly it does not require owning auth.users.
+  for r in select distinct f.oid::regprocedure as signature from pg_trigger t join pg_proc f on f.oid = t.tgfoid
+    where t.tgrelid = 'auth.users'::regclass and not t.tgisinternal
+      and f.pronamespace = 'public'::regnamespace and f.prosrc ilike '%profiles%'
+  loop execute format('drop function %s cascade', r.signature); end loop;
   for r in select c.relname, c.relkind from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v') and c.relname in (
       'profiles', 'customers', 'categories', 'products', 'product_images', 'tags', 'product_tags', 'restaurant_tables',
@@ -442,8 +443,16 @@ create policy messages_delete on public.contact_messages for delete to authentic
 
 -- ---------------------------------------------------------------- grants
 -- Explicit, so the result does not depend on a project's default privileges.
-revoke all on all tables in schema public from anon, authenticated;
-revoke all on all functions in schema public from public, anon, authenticated;
+-- Only this schema's own objects: the project has other tables and functions (such as the backup rules) that must keep working.
+revoke all on public.profiles, public.customers, public.categories, public.products, public.product_images, public.tags,
+  public.product_tags, public.restaurant_tables, public.reservations, public.orders, public.order_items, public.contact_messages,
+  public.site_settings, public.opening_hours, public.menu_products, public.staff_reservations, public.staff_orders
+  from anon, authenticated;
+revoke all on function public.available_slots(date, integer),
+  public.create_reservation(text, text, integer, timestamptz, text),
+  public.place_order(text, text, public.order_type, jsonb, text),
+  public.submit_message(text, text, text), public.save_product(jsonb), public.set_user_role(uuid, public.app_role)
+  from public, anon, authenticated;
 revoke all on all functions in schema private from public, anon, authenticated;
 grant usage on schema public, private to anon, authenticated;
 grant execute on function private.is_staff(), private.is_editor(), private.is_owner() to anon, authenticated;
@@ -479,31 +488,40 @@ begin
 
   if to_regclass('legacy.products') is not null then
     insert into public.categories (id, name_ar, emoji, sort_order) values
-      ('pizza', 'البيتزا', '🍕', 1), ('western', 'الغربي', '🍔', 2), ('desserts', 'الحلويات', '🍰', 3), ('drinks', 'المشروبات', '🥤', 4);
+      ('pizza', 'البيتزا', '🍕', 1), ('western', 'الغربي', '🍔', 2), ('desserts', 'الحلويات', '🍰', 4), ('drinks', 'المشروبات', '🥤', 5);
+
+    -- The old list was imported several times, so keep one row per dish and category: the most recently edited one.
+    create temporary table kept on commit drop as
+    select distinct on (category_id, name) *
+    from (
+      select j, j ->> 'id' as id, coalesce(nullif(trim(j ->> 'name_ar'), ''), nullif(trim(j ->> 'name'), '')) as name,
+        case when j ->> 'category_id' in ('pizza', 'western', 'desserts', 'drinks') then j ->> 'category_id' else 'western' end as category_id,
+        trim(j ->> 'image_url') as image_url
+      from (select to_jsonb(x) as j from legacy.products x) rows
+    ) old
+    where name is not null and id is not null
+    order by category_id, name, (j ->> 'updated_at')::timestamptz desc nulls last, id;
 
     insert into public.products (id, category_id, name_ar, description_ar, price, available, featured, sort_order)
-    select l.j ->> 'id',
-      case when l.j ->> 'category_id' in ('pizza', 'western', 'desserts', 'drinks') then l.j ->> 'category_id' else 'western' end,
-      left(l.name, 120), left(coalesce(l.j ->> 'description_ar', ''), 1000),
-      case when (l.j ->> 'price')::numeric >= 0 then (l.j ->> 'price')::numeric end,
-      coalesce((l.j ->> 'available')::boolean, true),
-      l.j ->> 'id' in ('western-01', 'western-03', 'western-05', 'western-07'),
-      coalesce((l.j ->> 'sort_order')::integer, 0)
-    from (select to_jsonb(x) as j, coalesce(nullif(trim(to_jsonb(x) ->> 'name_ar'), ''), nullif(trim(to_jsonb(x) ->> 'name'), '')) as name
-      from legacy.products x) l
-    where l.name is not null and l.j ->> 'id' is not null;
+    select id, category_id, left(name, 120), left(coalesce(j ->> 'description_ar', ''), 1000),
+      case when (j ->> 'price')::numeric >= 0 then (j ->> 'price')::numeric end,
+      coalesce((j ->> 'available')::boolean, (j ->> 'is_available')::boolean, true),
+      coalesce((j ->> 'is_featured')::boolean, false) or coalesce(image_url in ('/images/western/beef-cheeseburger.webp',
+        '/images/western/chicken-scaloppine.webp', '/images/western/fried-chicken.webp', '/images/western/chicken-pizza.webp'), false),
+      coalesce((j ->> 'sort_order')::integer, 0)
+    from kept;
 
+    -- The logo was only a stand-in for a missing photo; the site shows the category icon instead.
     insert into public.product_images (product_id, url)
-    select l.j ->> 'id', trim(l.j ->> 'image_url') from (select to_jsonb(x) as j from legacy.products x) l
-    where trim(l.j ->> 'image_url') ~ '^(/images/|https?://)' and exists (select 1 from public.products p where p.id = l.j ->> 'id');
+    select id, image_url from kept where image_url ~ '^(/images/|https?://)' and image_url not like '/images/branding/%';
+    drop table kept;
   end if;
-
   if to_regclass('legacy.site_settings') is not null then
     -- The prototype's "coming soon" sentences are dropped so that the new starting texts can fill them in.
     insert into public.site_settings (id, about_ar, address_ar, maps_url, phone)
     select 1, case when l.j ->> 'about_ar' like '%سيتم تحديث%' then '' else coalesce(l.j ->> 'about_ar', '') end,
-      case when l.j ->> 'address_ar' like 'سيتم إضافة%' then '' else coalesce(l.j ->> 'address_ar', '') end,
-      coalesce(l.j ->> 'maps_url', ''), coalesce(l.j ->> 'phone', '')
+      case when l.j ->> 'address_ar' like 'سيتم إضافة%' then '' else coalesce(l.j ->> 'address_ar', l.j ->> 'address', '') end,
+      coalesce(l.j ->> 'maps_url', ''), coalesce(l.j ->> 'phone', l.j ->> 'whatsapp', '')
     from (select to_jsonb(x) as j from legacy.site_settings x limit 1) l;
   end if;
 end $$;
