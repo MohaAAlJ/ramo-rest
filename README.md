@@ -36,7 +36,12 @@ Update the database **before** merging a release that changes it: the site expec
 4. **Staff:** existing accounts keep their role. For new ones, see `scripts/create-staff.mjs`.
 5. **Deploy:** merge to `main`. Vercel builds it automatically.
 
+The live project was upgraded on 2026-12-29 through the Supabase SQL editor. Before the first `db push` to it, run `npx supabase migration repair --status applied 20261229000100 20261229000200` so these two are not run again.
+
+**Sample data:** `supabase/demo.sql` adds invented bookings, orders and messages for presentations. The lines that remove them are at the top of the file; run those before opening for real customers.
+
 If the Supabase key ever changes, update it in Vercel and redeploy: the key is baked in at build time.
+
 ## Roles
 
 | Role | Can do |
